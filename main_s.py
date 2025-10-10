@@ -35,7 +35,8 @@ def explore(env, agent, eps, replay_buffer, num_episodes, train=True, show_bar=T
 
     if train:
         if show_bar:
-            bar = tqdm(total=num_episodes, desc=f'epsilon={eps}时探索{num_episodes}条序列')  # 初始化进度条
+            # bar = tqdm(total=num_episodes, desc=f'epsilon={eps}时探索{num_episodes}条序列')  # 初始化进度条
+            bar = tqdm(total=num_episodes, desc=f'Exploring {num_episodes} episodes with epsilon={eps}')
 
         for _ in range(num_episodes):
             state = env.reset()  # Reset the environment to obtain the initial state
@@ -97,7 +98,8 @@ def train(agent, num_epochs, train_graphs, env, test_env, replay_buffer, batch_s
     eps_start = 1
     eps_end = 0.05
 
-    tbar = tqdm(total=num_epochs, desc=f'使用{len(train_graphs)}个子图训练')
+    # tbar = tqdm(total=num_epochs, desc=f'使用{len(train_graphs)}个子图训练')
+    tbar = tqdm(total=num_epochs, desc=f'Training with {len(train_graphs)} subgraphs')
 
     for i in range(num_epochs):
         eps = eps_end + max(0.0, (eps_start - eps_end) * (num_epochs // 2 - i) / (num_epochs // 2))
@@ -113,7 +115,9 @@ def train(agent, num_epochs, train_graphs, env, test_env, replay_buffer, batch_s
             rewards = explore(test_env, agent, 0, None, 1, False, False)
 
             tbar.write(
-                f'{i}/{num_epochs}：种子集：{test_env.seeds}，奖励：{rewards}，回放缓冲区长度：{len(replay_buffer)}', file=sys.stdout)
+                # f'{i}/{num_epochs}：种子集：{test_env.seeds}，奖励：{rewards}，回放缓冲区长度：{len(replay_buffer)}', file=sys.stdout)
+                f'{i}/{num_epochs}: Seed set: {test_env.seeds}, Reward: {rewards}, Replay buffer length: {len(replay_buffer)}', file=sys.stdout)
+
 
         # Sample data from the experience replay buffer and update the Q network
         states, actions, rewards, next_states, dones, graphs = replay_buffer.sample(batch_size)
@@ -137,7 +141,8 @@ def main(args):
     replay_buffer = utils.ReplayBuffer(buffer_size)
 
     teacher_q_net = QValueNet(num_features).to(device)
-    teacher_q_net.load_state_dict(torch.load('q_net.pth'))
+    # teacher_q_net.load_state_dict(torch.load('q_net.pth'))
+    teacher_q_net.load_state_dict(torch.load('q_net.pth', map_location=device))
 
     agent = StudentAgent(num_features, gamma, epsilon, lr, device, teacher_q_net, target_update=target_update,
                          n_steps=n_steps)

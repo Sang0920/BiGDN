@@ -13,12 +13,14 @@ from models import QValueNet, StudentQValueNet
 class Agent:
     def __init__(self, num_features, gamma, epsilon, lr, device, target_update=100, n_steps=1,
                  encoder_param_path='node_encoder.pth', ntype='DQN', training=True):
+        self.device = device
         self.num_features = num_features
         # Q Network
         self.q_net = QValueNet(num_features).to(device)
         self.q_net.apply(self.init_weights)
         # Load pre trained parameters
-        self.q_net.encoder.load_state_dict(torch.load(encoder_param_path))
+        # self.q_net.encoder.load_state_dict(torch.load(encoder_param_path))
+        self.q_net.encoder.load_state_dict(torch.load(encoder_param_path, map_location=self.device))
 
         # Target Q Network
         self.target_q_net = QValueNet(num_features).to(device)
