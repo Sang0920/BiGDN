@@ -11,48 +11,48 @@ import models
 from agent import get_q_net_input
 
 
-# def read_test_graph(test_graph_path):
-#     """
-#     Read the test graph data from the given file path, and calculate and set the 'weight' attribute of each edge to the reciprocal of the node's in degree.
-
-#     Parameters:
-#         Test_graph_path (str): The file path containing the list of graph edges.
-
-#     return:
-#         Test_graph (networkx. DiGraph): Read and process the directed graph.
-
-#     """
-#     test_graph = nx.read_edgelist(test_graph_path, create_using=nx.DiGraph, nodetype=int)
-#     for u, v, a in test_graph.edges(data=True):
-#         # Real time calculation of node's in degree here
-#         in_degree = test_graph.in_degree(v)
-#         # Set the 'weight' attribute using real-time calculated in degrees
-#         a['weight'] = 1 / in_degree
-#     return test_graph
-
-# AFTER
 def read_test_graph(test_graph_path):
     """
-    Read the test graph data, remap node labels to be sequential from 0,
-    and set the 'weight' attribute for each edge.
-    """
-    # Load the graph with original node IDs
-    original_graph = nx.read_edgelist(test_graph_path, create_using=nx.DiGraph, nodetype=int)
+    Read the test graph data from the given file path, and calculate and set the 'weight' attribute of each edge to the reciprocal of the node's in degree.
 
-    # Convert node labels to integers 0, 1, 2,...
-    # This is the crucial step that fixes the error.
-    # The `label_mapping` dictionary stores the old_label -> new_label mapping if you need it.
-    test_graph = nx.convert_node_labels_to_integers(
-        original_graph, first_label=0, ordering='default'
-    )
-    
-    # Now, calculate edge weights on the re-labeled graph
+    Parameters:
+        Test_graph_path (str): The file path containing the list of graph edges.
+
+    return:
+        Test_graph (networkx. DiGraph): Read and process the directed graph.
+
+    """
+    test_graph = nx.read_edgelist(test_graph_path, create_using=nx.DiGraph, nodetype=int)
     for u, v, a in test_graph.edges(data=True):
+        # Real time calculation of node's in degree here
         in_degree = test_graph.in_degree(v)
-        # Handle cases where in_degree might be 0 to avoid division by zero
-        a['weight'] = 1.0 / in_degree if in_degree > 0 else 0.0
-        
+        # Set the 'weight' attribute using real-time calculated in degrees
+        a['weight'] = 1 / in_degree
     return test_graph
+
+# # AFTER
+# def read_test_graph(test_graph_path):
+#     """
+#     Read the test graph data, remap node labels to be sequential from 0,
+#     and set the 'weight' attribute for each edge.
+#     """
+#     # Load the graph with original node IDs
+#     original_graph = nx.read_edgelist(test_graph_path, create_using=nx.DiGraph, nodetype=int)
+
+#     # Convert node labels to integers 0, 1, 2,...
+#     # This is the crucial step that fixes the error.
+#     # The `label_mapping` dictionary stores the old_label -> new_label mapping if you need it.
+#     test_graph = nx.convert_node_labels_to_integers(
+#         original_graph, first_label=0, ordering='default'
+#     )
+    
+#     # Now, calculate edge weights on the re-labeled graph
+#     for u, v, a in test_graph.edges(data=True):
+#         in_degree = test_graph.in_degree(v)
+#         # Handle cases where in_degree might be 0 to avoid division by zero
+#         a['weight'] = 1.0 / in_degree if in_degree > 0 else 0.0
+        
+#     return test_graph
 
 
 def test(q_net, num_features, test_graph, num_tests, k, device, selection_strategy='o'):
