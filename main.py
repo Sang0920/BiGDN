@@ -14,42 +14,27 @@ from environment import GraphEnvironment
 
 def explore(env, agent, eps, replay_buffer, num_episodes, train=True, show_bar=True):
     """
-    Explore using a given agent in a given environment.
-
-    Parameters:
-        Env (object): Environment object used to interact with agents.
-        Agent (object): Agent object, including policy network, epsilon value, etc.
-        EPS (float): The epsilon value of the current round, used to balance exploration and utilization.
-        Replay_buffer (object): An experience replay buffer used to store data generated during the exploration process.
-        Num_ episodes (int): The number of sequences to explore.
-        Train (boolean, optional): Whether in training mode, defaults to True. In training mode, data will be added to the playback buffer.
-        Show_mar (boolean, optional): Whether to display a progress bar, default to True.
-
-    return:
-        If train is False, return an episode return of float type, which is the accumulated reward during the testing process;
-        Otherwise, no value will be returned (None).
+    Run episodes and optionally collect replay.
     """
-
     agent.epsilon = eps
 
     if train:
         if show_bar:
-            # bar = tqdm(total=num_episodes, desc=f'epsilon={eps}时探索{num_episodes}条序列')  # 初始化进度条
             bar = tqdm(total=num_episodes, desc=f'Exploring {num_episodes} episodes with epsilon={eps}')
 
         for _ in range(num_episodes):
-            state = env.reset()  # Reset the environment to obtain the initial state
+            state = env.reset()
             done = False
             episode_return = 0
 
             while not done:
-                action = agent.take_action(state, env)  # Select action based on current state and epsilon value
-                reward, next_state, done = env.step(action)  # Execute actions, receive rewards, and move on to the next state
+                action = agent.take_action(state, env)
+                reward, next_state, done = env.step(action)
                 episode_return += reward
                 state = next_state
 
-            # After the exploration sequence is completed, add the n-step reward to the experience replay buffer
             env.n_step_add_buffer(replay_buffer)
+            env.on_episode_end()
 
             if show_bar:
                 bar.update(1)
@@ -74,50 +59,24 @@ def explore(env, agent, eps, replay_buffer, num_episodes, train=True, show_bar=T
 
 def train(agent, num_epochs, train_graphs, env, test_env, replay_buffer, batch_size, folder_path):
     """
-    Train reinforcement learning agents on a given dataset.
-
-    Parameters:
-        Agent: A proxy object that includes training components such as Q networks.
-        Num_ epochs (int): The total number of training epochs.
-        Train_graphs (list): A list of subgraphs used for training.
-        Env (object): Training environment object.
-        Test_dev (GraphEnvironment): Test environment object.
-        Replay_buffer: An experience replay buffer object used to store training data.
-        Batch_2 (int): The batch size sampled from the playback buffer each time.
-        Folderpath (str): The folder path used to store Q network parameters.
-
-    return:
-        No return value, but will update the Q network parameters of the agent and save some intermediate results.
+    Train loop.
     """
-
-    # In the initial exploration phase, fill the experience replay buffer
     explore(env, agent, 1, replay_buffer, 1)
 
-    # Set the starting and ending values for exploration rate
     eps_start = 1
     eps_end = 0.05
 
-    # tbar = tqdm(total=num_epochs, desc=f'使用{len(train_graphs)}个子图训练')
     tbar = tqdm(total=num_epochs, desc=f'Training with {len(train_graphs)} subgraphs')
 
     for i in range(num_epochs):
         eps = eps_end + max(0.0, (eps_start - eps_end) * (num_epochs // 2 - i) / (num_epochs // 2))
 
         if i % 10 == 0:
-            # Save the parameters of Q network
             torch.save(agent.q_net.state_dict(), f'{folder_path}/q_net_{i // 10}.pth')
-
-            # Explore using the current exploration rate EPS and fill the experience replay buffer
             explore(env, agent, eps, replay_buffer, 1, True, False)
-
-            # Test on the testing environment and receive rewards
             rewards = explore(test_env, agent, 0, None, 1, False, False)
+            tbar.write(f'{i}/{num_epochs}: Seed set: {test_env.seeds}, Reward: {rewards}, Replay buffer length: {len(replay_buffer)}', file=sys.stdout)
 
-            tbar.write(
-                # f'{i}/{num_epochs}：种子集：{test_env.seeds}，奖励：{rewards}，回放缓冲区长度：{len(replay_buffer)}', file=sys.stdout)
-                f'{i}/{num_epochs}: Seed set: {test_env.seeds}, Reward: {rewards}, Replay buffer length: {len(replay_buffer)}', file=sys.stdout)
-
-        # Sample data from the experience replay buffer and update the Q network
         states, actions, rewards, next_states, dones, graphs = replay_buffer.sample(batch_size)
         agent.update(states, actions, rewards, next_states, graphs, dones)
 
@@ -140,7 +99,6 @@ def main(args):
 
     agent = Agent(num_features, gamma, epsilon, lr, device, target_update, n_steps)
 
-    # Create a folder to save the model
     now = datetime.now()
     time_str = now.strftime("%Y-%m-%d_%H-%M-%S")
     folder_name = f"{time_str}"
@@ -160,30 +118,44 @@ def main(args):
         for u, v, a in g.edges(data=True):
             a['weight'] = 1 / g.in_degree(v)
         train_graphs.append(g)
-        # if 'graph1.txt' == filename:
-        #     test_graphs.append(g)
     test_graph = nx.read_edgelist('test_graphs/soc-dolphins.txt', nodetype=int, create_using=nx.DiGraph)
     for u, v, a in test_graph.edges(data=True):
         a['weight'] = 1 / test_graph.in_degree(v)
     test_graphs.append(test_graph)
 
-    env = GraphEnvironment(train_graphs, k, gamma, n_steps, R=10000, num_workers=1)
-    test_env = GraphEnvironment(test_graphs, k, gamma, n_steps, R=10000, num_workers=1)
+    env = GraphEnvironment(
+        train_graphs, k, gamma, n_steps, R=args.R, num_workers=1,
+        fairness_type=args.fairness_type, group_attr=args.group_attr, welfare_alpha=args.welfare_alpha,
+        mm_normalize=not args.no_mm_normalize, fairness_threshold=args.fairness_threshold,
+        lambda_lr=args.lambda_lr, num_groups=args.num_groups
+    )
+    test_env = GraphEnvironment(
+        test_graphs, k, gamma, n_steps, R=args.R, num_workers=1,
+        fairness_type=args.fairness_type, group_attr=args.group_attr, welfare_alpha=args.welfare_alpha,
+        mm_normalize=not args.no_mm_normalize, fairness_threshold=args.fairness_threshold,
+        lambda_lr=args.lambda_lr, num_groups=args.num_groups
+    )
 
     train(agent, num_epochs, train_graphs, env, test_env, replay_buffer, batch_size, folder_path)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Training required parameters")
-    parser.add_argument("--lr", type=float, default=0.001, help="Learning rate.")
-    parser.add_argument("--k", type=int, default=5, help="The number of selected seed nodes.")
-    parser.add_argument("--n_steps", type=int, default=1, help="Step size.")
-    parser.add_argument("--gamma", type=float, default=0.99, help="Discount factor.")
-    parser.add_argument("--target_update", type=int, default=100, help="The frequency of target network updates.")
-    parser.add_argument("--buffer_size", type=int, default=50000, help="The size of the experience replay pool.")
-    parser.add_argument("--num_features", type=int, default=64, help="Feature dimension.")
-    parser.add_argument("--num_epochs", type=int, default=20000, help="The number of training rounds.")
-    parser.add_argument("--R", type=int, default=10000, help="The frequency of dissemination.")
+    parser.add_argument("--lr", type=float, default=0.001)
+    parser.add_argument("--k", type=int, default=5)
+    parser.add_argument("--n_steps", type=int, default=1)
+    parser.add_argument("--gamma", type=float, default=0.99)
+    parser.add_argument("--target_update", type=int, default=100)
+    parser.add_argument("--buffer_size", type=int, default=50000)
+    parser.add_argument("--num_features", type=int, default=64)
+    parser.add_argument("--num_epochs", type=int, default=20000)
+    parser.add_argument("--R", type=int, default=10000)
+    parser.add_argument("--fairness_type", type=str, default="none", choices=["none", "welfare", "maximin", "lagrangian"])
+    parser.add_argument("--group_attr", type=str, default="group")
+    parser.add_argument("--welfare_alpha", type=float, default=0.5)
+    parser.add_argument("--no_mm_normalize", action="store_true")
+    parser.add_argument("--fairness_threshold", type=float, default=0.0)
+    parser.add_argument("--lambda_lr", type=float, default=0.01)
+    parser.add_argument("--num_groups", type=int, default=2)
     args = parser.parse_args()
-
     main(args)

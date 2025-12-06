@@ -1,0 +1,14 @@
+python -m venv venv
+source ./venv/bin/activate
+
+# Train with marginal gain reward
+python main_bim.py --budget 50.0 --reward_type marginal --cost_distribution uniform --num_epochs 20000
+
+# Train with cost-normalized reward
+python main_bim.py --budget 50.0 --reward_type cost_normalized --cost_distribution uniform --num_epochs 20000
+
+python evaluate_bim.py \
+    --test_graph_path test_graphs/soc-dolphins.txt \
+    --budget 50.0 \
+    --cost_distribution uniform \
+    --test_generalization

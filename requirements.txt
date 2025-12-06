@@ -1,0 +1,6 @@
+tqdm
+networkx
+torch
+torch-geometric
+torch-scatter
+pip install torch-scatter -f https://data.pyg.org/whl/torch-2.9.0+cpu.html

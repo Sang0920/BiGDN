@@ -1,0 +1,416 @@
+\documentclass[twocolumn]{article}
+
+% --- PACKAGES ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}      % For professional-looking tables
+\usepackage{url}           % For formatting URLs
+\usepackage{times}         % Use Times font, common for papers
+\usepackage{parskip}       % Use spacing between paragraphs instead of indentation
+\usepackage{enumitem}      % For customizing lists
+\usepackage{caption}       % For table captions
+
+% --- TITLE AND DOCUMENT START ---
+\title{Enhancing Deep Reinforcement Learning Frameworks for Influence Maximization with Real-World Constraints: A Blueprint for a Unified Constrained-BiGDN}
+\author{} % No author specified in the source
+\date{}   % No date specified
+\begin{document}
+\maketitle
+
+% --- ABSTRACT ---
+\begin{abstract}
+This report provides a comprehensive analysis of adapting modern Deep Reinforcement Learning (DRL) frameworks for Influence Maximization (IM) to accommodate real-world constraints. Using the BiGDN architecture as a state-of-the-art baseline, we systematically deconstruct its components and DRL formulation. We then survey and categorize key IM constraint variations-including budget, location, topic, fairness, temporal, and competitive dynamics. For each constraint, we propose specific, technically-grounded modifications to the BiGDN's state representation, action space, reward function, and Graph Neural Network (GNN) architecture. By integrating principles from the Constrained Markov Decision Process (CMDP) literature, we synthesize these adaptations into a unified blueprint for a "Constrained-BiGDN" framework, transforming it from a specialized algorithm into a versatile and practical decision-support system for complex, real-world social network analysis.
+\end{abstract}
+
+% --- INTRODUCTION ---
+\section{Introduction}
+The problem of Influence Maximization (IM), which seeks to identify a small set of influential "seed" nodes in a social network to maximize the propagation of information, has evolved significantly since its formalization as a discrete optimization problem. Initially defined by Kempe et al. under established propagation models like the Independent Cascade (IC) and Linear Threshold (LT), the problem was proven to be NP-hard, sparking a decade of research into efficient approximation algorithms. This line of inquiry produced highly effective, theoretically-grounded solutions such as the greedy algorithm with a provable approximation guarantee of $(1-1/e-\epsilon)$, and later, more scalable methods like TIM and IMM that leverage techniques like Reverse Influence Sampling (RIS) to handle large-scale networks.
+
+Despite these advances, traditional algorithms face challenges in efficiency and generalization, particularly when dealing with the massive and structurally diverse networks prevalent today. This has catalyzed a paradigm shift towards end-to-end deep learning approaches. Recent frameworks, most notably BiGDN (Bidirectional Neighborhood Aggregation Graph Neural Network with Double Deep Q-Network), have demonstrated the power of combining Graph Neural Networks (GNNs) and Deep Reinforcement Learning (DRL) \cite{1}. GNNs excel at learning rich, topology-aware representations of nodes, while DRL provides a natural framework for solving the sequential, combinatorial nature of the seed selection task. Models like BiGDN have achieved performance comparable to state-of-the-art traditional methods like IMM but with significantly improved efficiency, especially during the inference phase.
+
+However, the practical applicability of these advanced DRL frameworks is often limited by a significant "practicality gap." The classic IM problem, which these models are designed to solve, operates in a vacuum, devoid of the multifaceted constraints that define real-world decision-making. In practical applications, from viral marketing to public health interventions, decision-makers are bound by finite budgets, must target specific geographical or demographic groups, and are increasingly required to consider the ethical implications of fairness and equity. The standard, unconstrained formulation of IM fails to capture these critical dimensions, limiting the direct utility of even the most sophisticated DRL-based solvers.
+
+This report will demonstrate how the DRL-based architecture of the BiGDN framework can be systematically extended to incorporate a wide variety of real-world constraints. By leveraging the formalisms of Constrained Markov Decision Processes (CMDPs), this analysis will provide a detailed blueprint for evolving BiGDN from a specialized optimization algorithm into a robust, multi-faceted, and practically applicable tool for constrained influence maximization. The objective is to bridge the gap between theoretical algorithmic power and practical deployment, outlining a path toward a unified framework capable of navigating the complex, constrained, and often multi-objective landscape of influence maximization in the real world.
+
+% --- TABLE 1 ---
+\begin{table*}[t!]
+\centering
+\caption{Overview of Influence Maximization Constraint Variations}
+\label{tab:table1}
+\begin{tabular}{@{}p{2.5cm} p{4cm} p{4.5cm} p{4.5cm}@{}}
+\toprule
+\textbf{Constraint Type} & \textbf{Core Objective} & \textbf{Key Algorithmic Challenge} & \textbf{Real-World Application Example} \\
+\midrule
+Budget/Cost & Maximize influence spread within a total cost budget. & Sequential resource allocation under a diminishing budget. & Budgeted viral marketing campaigns \cite{10}. \\
+\addlinespace
+Geospatial & Maximize influence spread within a specific geographic region. & Location-aware reward calculation and feature representation. & Promotion for local businesses or events \cite{11}. \\
+\addlinespace
+Topic-Aware & Maximize influence for an item with a specific topic distribution. & Dynamically adapting to query-dependent graph weights. & Targeted advertising for niche products \cite{13}. \\
+\addlinespace
+Fairness/Diversity & Ensure an equitable distribution of influence across different groups. & Multi-objective or constrained optimization to balance utility and equity. & Public health outreach to vulnerable populations \cite{14}. \\
+\addlinespace
+Temporal & Maximize influence spread within a specified time deadline. & Modeling time-delayed propagation and prioritizing rapid spread. & Dissemination of breaking news or flash sale announcements \cite{16}. \\
+\addlinespace
+Competitive & Maximize one's own influence while rivals are active in the same network. & Game-theoretic modeling and multi-agent reinforcement learning. & Competing brand campaigns or political messaging \cite{17}. \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% --- SECTION 1 ---
+\section{Architectural and Algorithmic Foundations of the BiGDN Framework}
+
+\subsection{Overview}
+The BiGDN framework represents a significant advancement in applying deep learning to the IM problem. It is designed as an end-to-end learning system that combines the representational power of GNNs with the sequential decision-making capabilities of DRL. This combination aims to solve the IM problem with high accuracy and efficiency, addressing the scalability and generalization weaknesses observed in both traditional approximation algorithms and earlier DRL-based models. The architecture is primarily composed of two synergistic components: a Node Encoder (NE) and a Q-Network (QN).
+
+\subsection{The Node Encoder (NE): Learning Influence-Aware Embeddings}
+The fundamental purpose of the Node Encoder is to generate high-quality initial vector representations, or embeddings, for each node in the network. These embeddings are designed to encapsulate not only the structural position of a node within the graph's topology but also its inherent potential to spread influence. This influence-aware representation serves as the foundational input for the subsequent decision-making component, the Q-Network.
+
+\subsubsection{Methodology}
+To achieve this, the NE employs a two-pronged strategy involving a specific GNN architecture and a tailored pre-training process.
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Bidirectional Neighborhood Aggregation:} The core of the NE's architecture is a GNN that utilizes a bidirectional neighborhood aggregation strategy. Unlike standard GNNs that might only consider incoming messages, the NE processes information from both a node's in-neighbors and its out-neighbors in parallel through distinct convolutional pathways. This design explicitly captures the dual nature of influence: a node's potential to be influenced (related to its in-neighbors) and its potential to exert influence (related to its out-neighbors). After a set number of aggregation rounds, the representations from the in-neighborhood and out-neighborhood pathways are concatenated and passed through a fully connected layer to produce the final node embedding \cite{1}. The update rule for a node $v$ at layer $i+1$ for its in-neighbors is given by:
+    \[
+    x_{v_{in}}^{i+1} = f_a\left(\sum_{u \in N_{in}(v) \cup \{v\}} p_{uv} \alpha_{in}^i x_{u_{in}}^i \right)
+    \]
+    A symmetric formula is used for the out-neighbors. This process allows the NE to learn a rich contextual representation that reflects the bidirectional flow of potential influence throughout the network \cite{1}.
+    
+    \item \textbf{Pre-training as a Regression Task:} To ensure the learned embeddings are directly relevant to the IM task, the NE is pre-trained on an influence prediction-based regression task. For this, a diverse set of synthetic training graphs is generated using established random graph models (Erdős-Rényi, Watts-Strogatz, and Barabási-Albert) that mimic properties of real-world networks. On these graphs, the actual influence spread of each individual node is calculated via extensive Monte Carlo simulations under the IC model. These influence values are then normalized to a $[0, 1]$ interval to serve as ground-truth labels. The NE is trained as a regressor to predict these normalized influence labels from the graph structure. By minimizing the Mean Square Error (MSE) between its predictions and the true labels, the NE's parameters are optimized to produce embeddings that are highly correlated with a node's intrinsic influence capability \cite{1}.
+\end{itemize}
+
+\subsection{The Q-Network (QN): Sequential Decision-Making for Seed Selection}
+After the NE generates initial embeddings, the Q-Network takes over to address the core combinatorial optimization aspect of IM. The QN reframes the problem of selecting a set of $k$ seeds as a sequence of $k$ decisions. Its objective at each step is to estimate the marginal influence gain of adding any given node to the current set of seeds. In DRL terminology, this marginal gain is the Q-value of a state-action pair.
+
+\subsubsection{Methodology}
+The QN is a sophisticated GNN-based architecture designed to compute these state-dependent Q-values.
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Combined State Convolutional Layer:} A key innovation within the QN is the "combined state convolutional layer." This layer explicitly integrates the current state of the system-that is, which nodes have already been selected as seeds-into the GNN's message-passing updates. The update rule for a node's representation is conditioned on the state of its neighbors (whether they are seeds or not). For instance, the in-neighbor representation update for node $v$ at layer $i+1$ is calculated as:
+    \[
+    x_{vs_{in}}^{i+1} = f_a\left(\sum_{u \in N_{in}(v)} p_{uv} \alpha_{2_{in}}^i f_a\left(\alpha_{1_{in}}^i(x_{us_{in}}^i + a_{0_{in}}^i S_t(u)) + b_0^i\right)\right)
+    \]
+    Here, $S_t(u)$ is a binary value indicating if node $u$ is in the seed set at step $t$. This mechanism allows the QN to learn dynamic, state-aware node representations that reflect how a node's potential contribution changes as other seeds are selected, capturing the crucial property of submodularity \cite{1}.
+    
+    \item \textbf{Multi-Head Attention Mechanism:} To effectively synthesize information aggregated over multiple convolutional layers, the QN employs a multi-head attention mechanism. This allows the model to weigh the importance of information from different neighborhood depths (i.e., different convolutional layers) and from different "attention heads" that can focus on diverse aspects of the node's context. This process helps the model identify the most salient features for estimating marginal gain, reduces information redundancy, and mitigates the common GNN problem of over-smoothing, where node representations become indistinguishable after many layers of aggregation.
+    
+    \item \textbf{Q-Value Calculation:} After the multi-layer, state-aware aggregation process, the final node embeddings are fed into a series of fully connected layers. This final module, the Q-function, processes the embedding of a candidate node $v$ in the context of the entire graph (represented by the sum and mean of all node embeddings) to compute its final Q-value, $\hat{\sigma}(v; S; \Theta)$. This value serves as the model's estimate of the marginal influence gain that would be achieved by adding $v$ to the current seed set $S$.
+\end{itemize}
+
+% --- TABLE 2 ---
+\begin{table*}[t!]
+\centering
+\caption{Deconstruction of the BiGDN Framework}
+\label{tab:table2}
+\begin{tabular}{@{}p{3cm} p{4cm} p{4.5cm} p{4.5cm}@{}}
+\toprule
+\textbf{Component} & \textbf{Purpose} & \textbf{Key Mechanisms} & \textbf{Role in the Algorithm} \\
+\midrule
+\textbf{Node Encoder (NE)} & To learn high-quality, influence-aware initial node embeddings. & 
+\begin{itemize}[leftmargin=*, topsep=0pt, partopsep=0pt, itemsep=0pt]
+    \item \textbf{Bidirectional Neighborhood Aggregation:} Captures both incoming and outgoing influence potential using parallel GNN layers.
+    \item \textbf{Regression Pre-training:} Learns to predict a node's normalized influence spread, grounding embeddings in a direct influence measure.
+\end{itemize} & 
+Generates the initial feature representations of all nodes, which serve as the primary input to the Q-Network. \\
+\addlinespace
+\textbf{Q-Network (QN)} & To estimate the state-dependent marginal gain (Q-value) of adding a node to the current seed set. & 
+\begin{itemize}[leftmargin=*, topsep=0pt, partopsep=0pt, itemsep=0pt]
+    \item \textbf{Combined State Convolutional Layer:} Integrates the current seed set (state) into the GNN aggregation process.
+    \item \textbf{Multi-Head Attention:} Aggregates information across layers to capture key features and reduce redundancy.
+\end{itemize} & 
+Acts as the DRL agent's policy network, guiding the selection of the next seed by identifying the node with the highest estimated marginal gain. \\
+\addlinespace
+\textbf{RL Formulation} & To model the seed selection process as a sequential decision-making problem solvable by DRL. & 
+\begin{itemize}[leftmargin=*, topsep=0pt, partopsep=0pt, itemsep=0pt]
+    \item \textbf{State ($S_t$):} Binary vector of selected seeds.
+    \item \textbf{Action ($A_t$):} Selection of a new node.
+    \item \textbf{Reward ($r_t$):} True marginal influence gain.
+    \item \textbf{Training:} Uses Double Deep Q-Networks (DDQN) with experience replay.
+\end{itemize} & 
+Provides the overarching optimization framework that trains the Q-Network to maximize the cumulative reward (total influence spread) over a sequence of $k$ actions. \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{The Reinforcement Learning Formulation}
+BiGDN formally models the IM problem as a finite-horizon Markov Decision Process (MDP), enabling the use of DRL algorithms for training the Q-Network.
+\begin{itemize}[leftmargin=*]
+    \item \textbf{State ($S_t$):} The state at time step $t$ is a $V$-dimensional binary vector, where the element corresponding to node $v$ is 1 if $v$ has been selected as a seed and 0 otherwise. This vector fully describes the current seed set.
+    
+    \item \textbf{Action ($A_t$):} An action at time step $t$ is the selection of a single node $v$ from the set of currently unselected nodes, $V \setminus S_t$, to be added to the seed set \cite{1}.
+    
+    \item \textbf{Reward ($r_t$):} The reward received after taking an action $A_t=v$ in state $S_t$ is the true marginal gain in influence spread. This is calculated as $r_t = \sigma(S_t \cup \{v\}) - \sigma(S_t)$, where $\sigma(\cdot)$ is the expected influence spread estimated through a large number of Monte Carlo simulations of the propagation model.
+    
+    \item \textbf{Training Algorithm (DDQN):} The framework employs the Double Deep Q-Network (DDQN) algorithm for training. DDQN uses two separate networks-an online network for action selection and a target network for evaluating the value of the next state-to reduce the overestimation bias common in standard Q-learning. The model is trained by minimizing the temporal difference error using batches of experiences (state, action, reward, next state) sampled from a replay buffer, which stabilizes the learning process.
+\end{itemize}
+The separation of the architecture into a pre-trained Node Encoder and a DRL-trained Q-Network is a significant design choice. The NE learns a static, intrinsic representation of a node's influence potential, independent of any particular seed set. The QN, in contrast, is specifically trained to understand the dynamic, state-dependent problem of marginal gain. This modularity provides distinct and logical points of intervention for introducing new constraints. For instance, a constraint on node attributes might be best incorporated into the NE's feature set, while a constraint on the overall seed set composition is more naturally handled within the QN's decision-making process and the RL reward structure. This inherent adaptability makes the framework a strong candidate for extension to more complex, constrained optimization scenarios.
+
+% --- SECTION 2 ---
+\section{Integrating Economic Realities: Budget and Cost Constraints}
+
+\subsection{Problem Formulation: Budgeted Influence Maximization (BIM)}
+The classic IM problem assumes that selecting any node as a seed is uniform and free. This assumption rarely holds in practice, particularly in viral marketing, where activating influential users often incurs a monetary cost that can vary significantly from one individual to another \cite{10}. The Budgeted Influence Maximization (BIM) problem addresses this economic reality by associating a cost $c(v)$ with each node $v$. The objective then becomes to select a seed set $S$ that maximizes the total influence spread $\sigma(S)$ while ensuring the total cost of the selected seeds does not exceed a given budget $B$, i.e., subject to the constraint $\sum_{s \in S} c(s) \leq B$ \cite{10}.
+
+This seemingly simple modification introduces significant algorithmic challenges. The problem remains NP-hard, and naive greedy approaches that iteratively select the node with the highest benefit-cost ratio can lead to arbitrarily poor solutions \cite{10}. Furthermore, such strategies might favor selecting a large number of low-cost, low-impact nodes, which poses a problem for algorithms whose computational complexity is dependent on the size of the final seed set \cite{10}.
+
+\subsection{Adapting the BiGDN Framework for BIM}
+The DRL formulation of BiGDN provides a powerful and flexible foundation for addressing the BIM problem. By reframing BIM as a sequential resource allocation task, the RL agent can learn a sophisticated policy that considers the long-term consequences of its budgetary decisions. This requires specific modifications to the core components of the RL environment.
+\begin{itemize}[leftmargin=*]
+    \item \textbf{State Representation ($S_t$):} The original state representation, which only tracks the selected seeds, is insufficient as it lacks information about the primary constraint. The state must be augmented to include the remaining budget. A suitable state representation for the BIM problem would be a tuple $(s, B_{rem})$ where $s$ is the $V$-dimensional binary vector indicating the current seed set, and $B_{rem}$ is the scalar value of the remaining budget. This allows the agent's policy to be conditioned on both the network state and the available resources.
+    
+    \item \textbf{Action Space ($A_t$):} The budget imposes a hard constraint on the set of permissible actions at each decision step. The action space must be dynamically filtered to include only those nodes that are affordable given the remaining budget. The set of valid actions at time $t$ becomes $\{v \in V \setminus S_t \mid c(v) \leq B_{rem}\}$. In a DRL implementation, this is typically handled via action masking. Before the agent selects an action (e.g., via an $\epsilon$-greedy strategy or by taking the argmax of the Q-values), the Q-values for all invalid (unaffordable) actions are set to a large negative number (e.g., $-\infty$), ensuring they will not be chosen.
+    
+    \item \textbf{Reward Function ($r_t$):} The definition of the reward signal directly shapes the agent's learned behavior. Two primary options exist for the BIM problem:
+    \begin{enumerate}
+        \item \textbf{Standard Marginal Gain:} The reward can remain the same as in the unconstrained problem: $r_t = \sigma(S_{t+1}) - \sigma(S_t)$. In this formulation, the agent's goal is still to maximize total influence, but it must learn to do so within the confines of the dynamically shrinking action space imposed by the budget. It learns to balance selecting high-influence nodes with preserving enough budget for future selections.
+        \item \textbf{Cost-Normalized Reward:} Alternatively, the reward can be defined to explicitly encourage cost efficiency, mirroring the benefit-cost ratio used in some traditional BIM heuristics \cite{10}. The reward for selecting node $v_t$ would be $r_t = (\sigma(S_{t+1}) - \sigma(S_t)) / c(v_t)$. This would train the agent to prioritize actions that provide the most "bang for the buck" at each step.
+    \end{enumerate}
+    
+    \item \textbf{Architectural Modifications:} While changes to the RL formulation are primary, the underlying GNN architecture can also be adapted for better performance. The Node Encoder (NE) can be enhanced by including the cost $c(v)$ of each node as one of its initial input features. This would allow the model to learn cost-aware embeddings from the very beginning of the pre-training phase, potentially leading to a more informed Q-Network.
+\end{itemize}
+
+\subsection{Multi-Objective Formulation}
+The BIM problem can also be viewed through a multi-objective optimization lens, where the goals are to simultaneously maximize influence and minimize cost \cite{19}. This perspective can be directly integrated into the DRL framework using a composite reward function. By defining the reward as a weighted sum of the two objectives, such as $r_t = \lambda_1 (\sigma(S_{t+1}) - \sigma(S_t)) - \lambda_2 c(v_t)$, the agent can be trained to find solutions that represent a specific trade-off between influence and cost, as determined by the weights $\lambda_1$ and $\lambda_2$.
+
+By incorporating the budget directly into the state representation, the BIM problem is transformed from a static optimization problem into a sequential resource allocation task, a domain where reinforcement learning excels. Unlike traditional greedy algorithms that make myopic decisions based on local heuristics, a DRL agent trained within this framework learns a policy that implicitly accounts for the future consequences of its current actions. Through trial and error over many training episodes, the agent can learn, for example, that selecting a moderately expensive node early on might deplete the budget and prevent the selection of a highly critical node later in the process. The Q-values learned by the network come to represent the long-term expected influence, conditioned on both the current network configuration and the remaining budget. This inherent foresight allows the DRL agent to develop more sophisticated and globally aware allocation strategies than is possible with simple greedy methods, representing a more powerful and fundamentally appropriate modeling approach for the budgeted problem.
+
+% --- SECTION 3 ---
+\section{Geospatial Targeting: A Location-Aware BiGDN}
+
+\subsection{Problem Formulation: Location-Aware Influence Maximization}
+In many real-world applications, the goal of an influence campaign is not to affect the entire network but to target individuals within a specific geographical area. This is particularly relevant for marketing brick-and-mortar stores, promoting local events, or deploying location-specific public service announcements \cite{11}. The Location-Aware Influence Maximization problem formalizes this objective: given a social network where nodes are associated with geographic locations, and a query consisting of a target region $R$ and a budget $k$, the goal is to select a seed set $S$ of size $k$ that maximizes the expected number of influenced users located within the region $R$ \cite{12}. A related variant, Geo-social Influence Spanning Maximization, aims to maximize the total geographic area covered by the influenced population \cite{22}.
+
+\subsection{Adapting the BiGDN Framework for Geospatial Constraints}
+The BiGDN framework can be effectively adapted to solve the location-aware IM problem, primarily through a targeted modification of the reward signal, which steers the learning process toward the desired geographical objective.
+\begin{itemize}[leftmargin=*]
+    \item \textbf{State and Action Space:} For the standard location-aware IM problem, the state representation (the set of chosen seeds) and the action space (the set of available nodes) can remain identical to the original BiGDN formulation. The constraint is not on which nodes can be selected as seeds (seeds can be inside or outside the target region), but on which influenced nodes are counted towards the objective.
+    
+    \item \textbf{Reward Function ($r_t$):} This is the most crucial point of adaptation. The reward function must be redefined to exclusively measure the marginal influence gain within the target region $R$. Let $V_R \subset V$ be the set of nodes located within region $R$. The influence spread within this region for a seed set $S$ is denoted as $\sigma(S, V_R)$. The new, location-aware reward for selecting node $v_t$ at step $t$ is then:
+    \[
+    r_t = \sigma(S_t \cup \{v_t\}, V_R) - \sigma(S_t, V_R)
+    \]
+    Implementing this change requires that the Monte Carlo simulation step, used during training to calculate the reward for a given action, must be location-aware. After a simulation is complete, only the newly activated nodes that are members of $V_R$ are counted towards the marginal gain. By optimizing for this reward, the RL agent is trained to select seeds that are most effective at propagating influence into the specified region.
+    
+    \item \textbf{Architectural Modifications:} To further enhance the model's ability to reason about geospatial influence, the input features to the GNN can be augmented.
+    \begin{itemize}
+        \item \textbf{Node Encoder (NE):} The initial features for each node should be expanded to include its location data. This could be in the form of raw latitude and longitude coordinates, or more sophisticated representations like geo-hashes or learned geospatial embeddings \cite{12}. By including this information during the pre-training phase, the NE can learn embeddings that inherently capture geo-social properties, such as a node's proximity to densely populated areas or its role as a bridge between different geographic clusters.
+        \item \textbf{Q-Network (QN):} The core architecture of the QN does not necessarily need to be altered. However, by being trained with the location-specific reward signal and receiving location-aware embeddings from the NE, its learned parameters will implicitly favor nodes that have strong, multi-hop influence pathways that terminate within the target region.
+    \end{itemize}
+\end{itemize}
+
+\subsection{Community-Based Location-Aware IM}
+The effectiveness of location-aware IM can be further improved by considering the community structure of the network, especially when communities are defined by user mobility and co-location patterns \cite{24}. A hierarchical approach could be integrated with the BiGDN framework. First, high-level community detection algorithms could identify key communities that have significant overlap with the target region $R$. Then, the BiGDN agent could be tasked with selecting influential nodes specifically within these pre-identified, high-potential communities.
+
+The adaptation of BiGDN for geospatial targeting powerfully demonstrates the principle of reward engineering in DRL. The complex task of identifying nodes that are strategically positioned to influence a specific geographic area is accomplished not by explicitly programming complex heuristics, but simply by changing the objective signal given to the learning agent. The agent's sole goal is to maximize its cumulative reward. When that reward is tied to activating nodes in region $R$, the entire learning process, driven by backpropagation through the deep GNN architecture, orients itself toward solving this specific problem. The model will automatically discover and assign high value to nodes that may not be obvious candidates. For example, it might learn that a "bridge" node located just outside the target region, but with numerous social ties leading into it, is far more valuable than a less-connected node located centrally within the region. The GNN's message-passing mechanism is perfectly suited to uncovering these complex, multi-hop geo-social dynamics, allowing the agent to discover emergent strategies that would be difficult to hand-craft.
+
+% --- SECTION 4 ---
+\section{Semantic Influence: A Topic-Aware Architecture}
+
+\subsection{Problem Formulation: Topic-Aware Influence Maximization (TIM)}
+The standard IM framework operates under a topic-blind assumption, treating the propagation of any piece of information as identical. This overlooks a fundamental aspect of real-world social dynamics: a user's influence and susceptibility are highly dependent on the topic of the information being shared \cite{13}. A user who is an authority on technology may have little influence on fashion, and vice-versa. Topic-Aware Influence Maximization (TIM) addresses this by modeling influence probabilities as being topic-dependent \cite{25}.
+
+In the TIM formulation, the social graph is conceptualized as a multi-relational graph where for each topic $z$ in a topic space $Z$, there is a distinct influence probability $p_z^{u,v}$ on each edge $(u,v)$. An item $i$ being promoted is characterized by a topic distribution vector $\vec{i}$, where $i_z$ represents the item's relevance to topic $z$. The effective influence probability of user $u$ on user $v$ for this specific item, $p_i^{u,v}$, is then calculated as a weighted average of the topic-specific probabilities, governed by the item's topic distribution:
+\[
+p_i^{u,v} = \sum_{z=1}^{Z} i_z p_z^{u,v}
+\]
+The objective of a TIM query is, given an item's topic vector $\vec{q}$ and a budget $k$, to find the $k$-seed set that maximizes influence spread under these dynamically computed, item-specific edge probabilities \cite{13}. The primary challenge is the immense size of the problem space; every possible topic vector defines a new instance of the IM problem, making pre-computation infeasible and demanding solutions that are highly efficient at query time \cite{13}.
+
+\subsection{Adapting the BiGDN Framework for Topic-Awareness}
+Integrating topic-awareness into BiGDN requires a fundamental architectural evolution, transforming it from a model that operates on a static graph into one that can reason over a graph whose properties are conditioned on an external query vector.
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Query-Time Adaptation:} The framework's inference process must be modified to accept a topic vector $\vec{q}$ as an additional input alongside the graph structure. This vector will dynamically alter the behavior of the model's components.
+    
+    \item \textbf{Architectural Modifications:}
+    \begin{itemize}
+        \item \textbf{Graph Representation and Message Passing:} The model can no longer operate on a graph with fixed edge weights. Instead, it must have access to the underlying multi-relational graph data, i.e., the set of probabilities $\{p_z^{u,v}\}$ for all topics $z$. During a forward pass, the effective edge weights for the GNN's message-passing mechanism must be computed on-the-fly using the input topic vector $\vec{q}$. The GNN update rule in the Node Encoder, for example, must be modified so that the static propagation probability $p_{uv}$ is replaced with the dynamically computed $p_{\vec{q}}^{u,v}$. This makes the aggregation process itself conditional on the topic.
+        \item \textbf{Conditional Node Encoder (NE):} The NE's role shifts to learning embeddings that are not just structurally aware but also sensitive to topic context. The convolutional update rule must incorporate the dynamic edge weights as described above. This ensures that the initial embeddings passed to the Q-Network reflect a node's influence potential with respect to the specific topic query.
+        \item \textbf{Conditional Q-Network (QN):} The Q-Network must also learn a function that is conditional on the topic vector. A robust way to achieve this is to inject the topic information directly into the network's architecture. The input topic vector $\vec{q}$ can be passed through a small multi-layer perceptron (MLP) to create a topic embedding, which is then concatenated to each node's feature vector at the input layer of the QN. By doing so, the entire computation within the QN becomes conditioned on the topic, allowing it to learn a parametric Q-function, $Q(s, a | \vec{q})$, that can generalize across different topic queries.
+    \end{itemize}
+    
+    \item \textbf{Training Strategy:} To learn such a conditional model, the training process must be revised. Instead of training on a set of static graphs, the model must be trained on a dataset of (graph, topic vector) pairs. In each training iteration, a graph and a random topic vector would be sampled. The reward calculation would then proceed using Monte Carlo simulations based on the effective edge probabilities derived from that specific topic vector. This diverse training regimen would enable the model to learn the complex interplay between network topology and semantic topics, allowing it to generalize to unseen topic combinations at inference time.
+\end{itemize}
+The integration of topic-awareness represents a significant leap in the model's capability, elevating it from a static graph optimizer to a conditional graph reasoning engine. The original BiGDN learns a policy for a single, fixed graph instance. In contrast, a topic-aware BiGDN must learn a meta-policy that can solve the IM problem on a graph whose fundamental properties-the edge weights-are themselves a function of an input query vector. This necessitates a shift from learning a function $f(G)$ to learning a more complex, parametric function $f(G, \vec{q})$. This is a substantially more challenging learning task, as the model must understand not just network structure, but the nuanced interactions between that structure and various semantic contexts. A successful implementation would not merely be solving a variant of IM; it would be learning a generalizable and transferable model of how information with different semantic content diffuses through social networks. This moves the framework closer to a fundamental understanding of network dynamics, beyond the scope of a single optimization task.
+
+% --- SECTION 5 ---
+\section{Engineering for Equity: Incorporating Fairness and Diversity}
+
+\subsection{Problem Formulation: Fairness and Diversity in IM}
+As influence maximization algorithms are increasingly deployed in socially sensitive domains such as public health and information dissemination, there is a growing imperative to ensure their outcomes are equitable and do not perpetuate or amplify existing societal biases \cite{14}. Traditional IM algorithms, by optimizing solely for the total number of influenced nodes, can inadvertently neglect smaller or less-connected minority groups, leading to a disparity in access to information or resources \cite{14}. This has given rise to the field of Fair Influence Maximization (FIM), which incorporates notions of fairness and diversity directly into the optimization objective. These constraints can be broadly categorized into two types:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Seed Diversity:} This approach focuses on the composition of the seed set itself. The objective is to select a set of seeds that is diverse with respect to certain node attributes, such as demographic categories or community membership. The optimization function is typically formulated as a linear combination of the total influence spread and a metric that quantifies the diversity of the seed set \cite{31}.
+    
+    \item \textbf{Outcome Fairness:} This more complex and impactful variant focuses on the fairness of the influence outcomes. The goal is to ensure that the final distribution of influenced nodes is equitable across different pre-defined, often socially salient, groups (e.g., based on race, gender, or geographic community). This is particularly critical in public health interventions, where ensuring equal access to information for all communities is a primary goal \cite{14}. Several formal metrics have been proposed to quantify outcome fairness:
+    \begin{itemize}
+        \item \textbf{Maximin Fairness (MMF):} Inspired by Rawlsian theory of justice, this metric aims to maximize the influence received by the worst-off group. The objective is to maximize the minimum influence fraction (or count) across all protected groups, thereby lifting the floor for the most marginalized community \cite{14}.
+        \item \textbf{Welfare Fairness:} Based on social welfare theory, this approach maximizes a weighted sum of a concave function of each community's influence. A common formulation is to maximize $\sum_c w_c (\sigma_c(S))^\alpha$, where $\sigma_c(S)$ is the influence within group $c$, and the parameter $\alpha \in [0, 1]$ controls the aversion to inequality. As $\alpha \to 1$, it approaches total influence maximization, and as $\alpha \to 0$, it prioritizes equality \cite{28}.
+        \item \textbf{Diversity Constraints (DC):} Based on game-theoretic principles, this approach requires that each group receives a level of influence at least as high as what it could have achieved on its own if it were allocated a proportional share of the seed budget \cite{14}.
+    \end{itemize}
+\end{itemize}
+
+\subsection{Adapting BiGDN using a CMDP Framework}
+The most principled and robust method for incorporating outcome fairness constraints into the BiGDN framework is to formulate the problem as a Constrained Markov Decision Process (CMDP). A CMDP is an extension of the standard MDP that includes one or more constraints on the expected cumulative values of auxiliary cost functions \cite{35}. This formalism allows for the explicit optimization of the primary objective (total influence) while guaranteeing that fairness criteria are met.
+\begin{itemize}[leftmargin=*]
+    \item \textbf{CMDP Formulation for Fair IM:}
+    \begin{itemize}
+        \item \textbf{Objective:} Maximize the expected total influence spread, $J_R(\pi) = E\left[\sum_{t=0}^{k-1} r_t\right]$, where the reward $r_t$ is the marginal gain in overall influence, $\sigma(S_{t+1}) - \sigma(S_t)$.
+        \item \textbf{Constraints:} For each protected group $c$ in a set of communities $C$, enforce a constraint on the influence received by that group. For a maximin fairness objective, this could be formulated as requiring the total influence within each group to be above some threshold $d$: $J_{C_c}(\pi) \ge d, \forall c \in C$. The overall goal would be to find the policy that maximizes $d$.
+    \end{itemize}
+    
+    \item \textbf{Solving the CMDP with BiGDN:} DRL algorithms can be extended to solve CMDPs, most commonly through methods that convert the constrained problem into an unconstrained one that can be solved with standard techniques.
+    \begin{itemize}
+        \item \textbf{Lagrangian Relaxation:} This is a classic method from constrained optimization. The constrained problem is transformed into an unconstrained dual problem by introducing a set of Lagrange multipliers $\{\lambda_c\}$, one for each constraint. The agent is then trained to optimize a modified, composite reward function: $\hat{r}_t = r_t - \sum_{c \in C} \lambda_c \cdot (\text{constraint\_violation}_c)_t$. The policy parameters (the Q-network) are updated to maximize this composite reward, while the Lagrange multipliers are updated on a slower timescale via gradient ascent to penalize constraint violations more heavily. This two-timescale update scheme steers the policy towards a solution that is both high-performing and feasible \cite{38}.
+        \item \textbf{Constrained Policy Optimization (CPO):} CPO is a trust-region-based DRL algorithm specifically designed for CMDPs. It guarantees near-constraint satisfaction at every policy update iteration \cite{36}. Integrating CPO would involve replacing BiGDN's standard DDQN update with the CPO update rule. At each training step, CPO solves a local approximation of the constrained optimization problem, finding a new policy that improves the objective function while staying within a "trust region" of the old policy and satisfying linearized versions of the constraints. This provides stronger safety guarantees throughout the training process compared to Lagrangian methods.
+    \end{itemize}
+\end{itemize}
+
+\subsection{Simpler Adaptation: Reward Shaping}
+A simpler, though less formally guaranteed, approach is to directly encode the fairness objective into the reward signal through reward shaping. Instead of a separate constraint, the reward function itself becomes a measure of fair influence. For example, to implement welfare fairness, the reward at each step could be the marginal gain of the welfare function: $r_t = \left(\sum_{c \in C} w_c (\sigma_c(S_{t+1}))^\alpha\right) - \left(\sum_{c \in C} w_c (\sigma_c(S_t))^\alpha\right)$. The agent would then learn a policy that directly maximizes this composite measure of utility and fairness.
+
+While there is often a perceived tension between maximizing total influence and ensuring fairness-the "price of fairness"-this is not always the case. In networks characterized by strong community structures and homophily (the tendency of nodes to connect to similar nodes), influence can become "trapped" within dominant majority groups \cite{32}. A standard IM algorithm might select all its seeds from this majority group, achieving high influence within that cluster but failing to penetrate other parts of the network. A fairness-constrained DRL agent, however, might be forced to select a seed from a minority group to satisfy its constraints. While this seed might have a lower individual influence score, it could act as a critical bridge to an otherwise isolated community. By unlocking this new pocket of the network, the total influence spread could, in fact, increase. A DRL framework is uniquely positioned to discover these non-obvious, emergent "win-win" strategies. It is not explicitly programmed with this logic; rather, if an action taken to satisfy a fairness constraint leads to an unexpectedly high long-term total influence, the learned Q-values will reinforce this behavior, allowing the agent to discover complex strategies that effectively balance multiple objectives.
+
+% --- SECTION 6 ---
+\section{Advanced Scenarios: Temporal and Competitive Dynamics}
+Beyond static constraints like budget and location, influence maximization can be further complicated by dynamic factors such as time and competition. These advanced scenarios require more profound modifications to the problem formulation and the underlying DRL framework.
+
+\subsection{Time-Critical Influence Maximization}
+In many real-world situations, the speed of propagation is as important as its breadth. Applications like disseminating breaking news, announcing limited-time flash sales, or issuing emergency alerts require maximizing influence within a strict time deadline \cite{16}. This gives rise to the Time-Critical Influence Maximization problem, where the objective is to select a $k$-seed set that maximizes the influence spread achieved by a given deadline $\tau$ \cite{42}. This problem necessitates a modification to the underlying propagation model to account for time delays. The Independent Cascade model with Meeting events (IC-M), for example, introduces a "meeting probability" on each edge, representing the chance that an active node will have an opportunity to influence its neighbor in any given time step \cite{16}.
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Adaptation of BiGDN:} The BiGDN framework can be adapted to this temporal constraint primarily by modifying the reward calculation during training.
+    \begin{itemize}
+        \item \textbf{Time-Limited Simulation:} The Monte Carlo simulation used to estimate the marginal gain (the reward) must be truncated. Instead of running until no new nodes can be activated, the simulation is run for exactly $\tau$ discrete time steps.
+        \item \textbf{Temporal Reward Signal:} The reward, $r_t$, is then calculated as the marginal gain in the number of nodes activated within this time limit.
+    \end{itemize}
+    By optimizing for this time-sensitive reward, the DRL agent will learn a policy that implicitly prioritizes nodes that not only have a wide reach but also propagate influence quickly. It will learn to favor nodes at the center of dense, rapidly-traversed pathways over nodes whose influence, while potentially vast, takes longer to materialize.
+\end{itemize}
+
+\subsection{Competitive Influence Maximization}
+In commercial and political arenas, influence is rarely spread in a vacuum. Multiple competing actors (e.g., rival companies, opposing political campaigns) often vie for influence within the same social network simultaneously \cite{17}. This scenario is modeled as the Competitive Influence Maximization problem, where each player selects a set of seeds to maximize their own product's adoption, often at the expense of their competitors \cite{18}. The propagation models are extended to handle competing cascades, where a node, once activated by one player, cannot be activated by another \cite{18}.
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Adaptation of BiGDN via MARL:} Solving this problem requires a fundamental paradigm shift from single-agent DRL to Multi-Agent Reinforcement Learning (MARL). The environment is no longer static but dynamic, with the outcomes of an agent's actions depending on the concurrent actions of other intelligent agents.
+    \begin{itemize}
+        \item \textbf{Multi-Agent Environment:} The environment must simulate the actions and influence cascades of all competing players.
+        \item \textbf{State and Action:} The state representation for each agent must be expanded to include the actions (i.e., the seed sets) of its competitors. The action remains the selection of a node for its own seed set.
+        \item \textbf{Agent Architecture:} Each player in the game can be modeled as an independent BiGDN agent. Each agent's Q-Network would learn a policy to maximize its own influence spread, conditioned on the observed actions of the other players.
+        \item \textbf{Training:} Training such a system is a complex MARL problem. Common training schemes include having agents learn via self-play (competing against previous versions of themselves) or training them against a fixed set of opponent strategies.
+    \end{itemize}
+\end{itemize}
+The transition from a single-agent to a multi-agent framework for competitive IM underscores the inherent scalability and modularity of the DRL paradigm. The core architectural components of BiGDN-specifically, its use of a GNN to learn a rich representation of the network state-remain highly relevant. The Q-Network's "Combined State Convolutional Layer," originally designed to process which nodes are active as seeds, can be naturally extended to differentiate between node states like "unseeded," "seeded by player A," or "seeded by player B". The GNN architecture is intrinsically capable of learning the complex dynamics of how these different seed types interact, such as how a competitor's seed can "block" potential influence pathways. Consequently, the BiGDN model can be effectively repurposed to serve as the "brain" for each individual agent in a larger MARL system. The primary challenge then shifts from the design of the agent's architecture to the complexities of MARL training dynamics (e.g., credit assignment in a competitive setting and handling the non-stationarity of the environment as other agents learn), but the foundational components for representation learning and decision-making prove to be robust and reusable.
+
+% --- TABLE 3 ---
+\begin{table*}[t!]
+\centering
+\caption{Blueprint for a Unified Constrained-BiGDN Framework}
+\label{tab:table3}
+\small % Use smaller font to fit the wide table
+\begin{tabular}{@{}p{2.2cm} p{3cm} p{3cm} p{4.5cm} p{3.5cm}@{}}
+\toprule
+\textbf{Constraint Type} & \textbf{State ($S_t$) Modification} & \textbf{Action ($A_t$) Space Modification} & \textbf{Reward ($r_t$) Function / Constraint Formulation} & \textbf{Key Architectural Changes} \\
+\midrule
+\textbf{Baseline (Unconstrained)} & Binary vector of seeds $s$. & All unselected nodes $V \setminus S_t$. & Marginal gain in total influence: $r_t = \sigma(S_{t+1}) - \sigma(S_t)$. & None (Baseline BiGDN). \\
+\addlinespace
+\textbf{Budget} & Augmented state: $(s, B_{rem})$, where $B_{rem}$ is remaining budget. & Action masking: Allow only nodes $v$ where $c(v) \leq B_{rem}$. & Same as baseline, or cost-normalized reward: $r_t = (\sigma(S_{t+1}) - \sigma(S_t)) / c(v_t)$. & NE input features can be augmented with node costs $c(v)$. \\
+\addlinespace
+\textbf{Location} & Unchanged from baseline. & Unchanged from baseline. & Location-aware marginal gain: $r_t = \sigma(S_{t+1}, V_R) - \sigma(S_t, V_R)$. & NE input features should be augmented with node location data. \\
+\addlinespace
+\textbf{Topic} & Unchanged from baseline. & Unchanged from baseline. & Marginal gain under topic-aware propagation model $\sigma_{\vec{q}}(\cdot)$. & GNN message passing must use dynamic edge weights based on topic vector $\vec{q}$. QN input is conditioned on $\vec{q}$. \\
+\addlinespace
+\textbf{Fairness (Maximin)} & Unchanged from baseline. & Unchanged from baseline. & Formulated as a CMDP. Primary reward is total marginal gain. Constraints are on group influence: $J_{C_c}(\pi) \ge d, \forall c$. & Training loop must incorporate a CMDP solver (e.g., Lagrangian Relaxation or CPO). \\
+\addlinespace
+\textbf{Temporal} & Unchanged from baseline. & Unchanged from baseline. & Marginal gain from simulations truncated at deadline $\tau$: $r_t = \sigma_{\tau}(S_{t+1}) - \sigma_{\tau}(S_t)$. & Reward simulation function must be modified to respect the time limit. \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% --- SECTION 7 ---
+\section{Synthesis and a Blueprint for a Unified Constrained-BiGDN}
+
+\subsection{Recapitulation of Findings}
+The analysis across the preceding sections has demonstrated that the BiGDN framework, by virtue of its modular architecture and its foundation in Deep Reinforcement Learning, is remarkably adaptable to a wide range of real-world constraints. The core theme emerging from this analysis is that most constraints can be incorporated by systematically modifying one or more of the three fundamental components of the underlying Markov Decision Process: the state representation, the action space, and the reward function. Budget constraints require augmenting the state with remaining resources and masking the action space. Geospatial and temporal constraints are primarily addressed through careful engineering of the reward function to reflect the desired outcome. Topic-awareness demands a more profound architectural change, making the entire model conditional on a query vector. Finally, complex social constraints like fairness are most robustly handled by elevating the problem to a Constrained Markov Decision Process (CMDP) and employing specialized DRL solvers.
+
+\subsection{A Unified Architectural Blueprint}
+These individual adaptations can be synthesized into a blueprint for a single, unified "Constrained-BiGDN" framework. Such a framework would be designed for maximum flexibility, capable of solving multi-faceted IM problems where several constraints may be active simultaneously. The conceptual architecture of this unified model would feature:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{A Modular Input Layer:} This layer would accept not only the graph structure but also a "context vector" that specifies the active constraints and their parameters (e.g., the budget $B$, the target region $R$, the topic vector $\vec{q}$, and the fairness thresholds $\{d_c\}$).
+    \item \textbf{A Conditional GNN Core:} The core GNN components (both NE and QN) would be fully conditional on this context vector, dynamically adjusting their message-passing and aggregation logic based on the specific problem instance.
+    \item \textbf{A CMDP-based Training Core:} The training loop would be built around a general-purpose CMDP solver, likely based on Lagrangian relaxation due to its flexibility. The primary reward would always be total influence gain, while other objectives (cost minimization, fairness guarantees) would be formulated as constraints. The Lagrangian dual variables would be learned alongside the Q-network parameters, allowing the agent to dynamically balance the primary objective against the active constraints.
+\end{itemize}
+The following table provides a detailed, actionable blueprint summarizing the necessary modifications to the baseline BiGDN framework for each primary constraint type. It serves as a practical guide for extending the model's capabilities.
+
+\subsection{Future Research Directions}
+While this report provides a comprehensive blueprint, several important avenues for future research remain critical for realizing a truly practical and robust constrained IM framework.
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Handling Multiple Interacting Constraints:} The most significant challenge lies in understanding the dynamics of optimizing for multiple, potentially conflicting constraints simultaneously. For example, solving a fair, budget-constrained, topic-aware campaign requires navigating a complex trade-off space. Research into multi-objective MARL and hierarchical RL may provide principled ways to decompose and solve such problems.
+    \item \textbf{Data Acquisition for Constrained Models:} A major practical hurdle is the acquisition of data needed to learn and validate these constrained models. Training a topic-aware model requires access to extensive propagation traces categorized by topic \cite{47}. Fairness-aware models require reliable demographic or community attribute data, which can be sensitive and difficult to obtain \cite{15}. Future work should focus on methods for learning from incomplete data or developing robust models that are less sensitive to data scarcity.
+    \item \textbf{Scalability and Real-Time Application:} While DRL models are efficient at inference, their training can be computationally expensive. Further research into model compression techniques, such as the knowledge distillation used to create the simplified BiGDNs model \cite{1}, as well as more efficient simulation methods for reward calculation, is necessary to enable the training of these complex constrained models on massive, million-node networks and their deployment in real-time decision-making systems.
+    \item \textbf{Real-World Validation:} Ultimately, the value of these constrained models must be proven in the field. There is a pressing need for more real-world case studies and rigorous A/B testing to validate their effectiveness. Deployments in diverse domains-from marketing campaigns in competitive e-commerce markets \cite{50} to public health interventions in closed social networks and for vulnerable populations \cite{15}-will be essential for refining these algorithms and demonstrating their practical impact.
+\end{itemize}
+
+% --- CONCLUSION ---
+\section{Conclusion}
+The BiGDN framework, with its powerful combination of Graph Neural Networks and Deep Reinforcement Learning, represents the frontier of algorithmic solutions to the classic Influence Maximization problem. However, its direct application is limited by the gap between the idealized, unconstrained problem it solves and the complex, constrained reality of practical decision-making. This report has systematically charted a course to bridge this gap.
+
+By deconstructing the BiGDN architecture and its underlying RL formulation, we have identified clear and logical points of intervention. We have demonstrated that a wide array of real-world constraints-economic, geographic, semantic, ethical, and dynamic-can be integrated into the framework by methodically adapting the state representation, action space, and reward function of the core Markov Decision Process. For complex constraints like fairness, we have shown how the problem can be elevated to a Constrained MDP and solved with principled algorithms from the safe RL literature.
+
+The synthesis of these adaptations culminates in a blueprint for a unified "Constrained-BiGDN," a versatile and powerful framework capable of navigating the multi-objective, trade-off-rich landscape of real-world influence maximization. While significant challenges in data acquisition and multi-constraint optimization remain, this blueprint provides a clear and technically grounded research agenda. By pursuing these extensions, the field can move beyond simply solving an abstract combinatorial problem and begin to deliver genuinely practical, responsible, and effective decision-support systems for a new generation of social network analysis.
+
+% --- BIBLIOGRAPHY ---
+\begin{thebibliography}{99}
+\bibitem{1} \url{1-s2.pdf}
+\bibitem{2} Scalable Influence Maximization in Social Networks under the Linear Threshold Model - Microsoft, accessed October 20, 2025, \url{https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/weic-icdm10-influence-ldag.pdf}
+\bibitem{3} Scalable Influence Maximization for Prevalent Viral - Microsoft, accessed October 20, 2025, \url{https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/msr-tr-2010-2-v2.pdf}
+\bibitem{4} Scalable influence maximization for independent cascade model in large-scale social networks - ResearchGate, accessed October 20, 2025, \url{https://www.researchgate.net/publication/257553299_Scalable_influence_maximization_for_independent_cascade_model_in_large-scale_social_networks}
+\bibitem{5} Influence maximization on social graphs: A survey - InK@SMU.edu.sg, accessed October 20, 2025, \url{https://ink.library.smu.edu.sg/cgi/viewcontent.cgi?article=4983&context=sis_research}
+\bibitem{6} Influence Maximization in Real-World Closed Social Networks, accessed October 20, 2025, \url{https://www.vldb.org/pvldb/vol16/p180-bao.pdf}
+\bibitem{7} Capacity Constrained Influence Maximization in Social ... - arXiv, accessed October 20, 2025, \url{https://arxiv.org/abs/2306.01782}
+\bibitem{8} Influence maximization in real-world closed social networks | Request PDF - ResearchGate, accessed October 20, 2025, \url{https://www.researchgate.net/publication/365709645_Influence_maximization_in_real-world_closed_social_networks}
+\bibitem{9} (PDF) Capacity Constrained Influence Maximization in Social Networks - ResearchGate, accessed October 20, 2025, \url{https://www.researchgate.net/publication/371311315_Capacity_Constrained_Influence_Maximization_in_Social_Networks}
+\bibitem{10} Efficient Algorithms for Budgeted Influence Maximization on Massive ..., accessed October 20, 2025, \url{http://www.vldb.org/pvldb/vol13/p1498-bian.pdf}
+\bibitem{11} Influence Maximization in Location-Based Social Networks - Stanford Network Analysis Project, accessed October 20, 2025, \url{http://snap.stanford.edu/class/cs224w-2017/projects/cs224w-27-final.pdf}
+\bibitem{12} Efficient Location-Aware Influence Maximization, accessed October 20, 2025, \url{https://dbgroup.cs.tsinghua.edu.cn/ligl/laim/}
+\bibitem{13} Online Topic-aware Influence Maximization Queries - MKLab, accessed October 20, 2025, \url{https://www.francescobonchi.com/inflex.pdf}
+\bibitem{14} Group-Fairness in Influence Maximization - IJCAI, accessed October 20, 2025, \url{https://www.ijcai.org/proceedings/2019/0831.pdf}
+\bibitem{15} Contingency-Aware Influence Maximization: A Reinforcement ..., accessed October 20, 2025, \url{https://proceedings.mlr.press/v161/chen21b/chen21b.pdf}
+\bibitem{16} Time-Critical Influence Maximization in Social Networks with Time..., accessed October 20, 2025, \url{https://cdn.aaai.org/ojs/8204/8204-13-11731-1-2-20201228.pdf}
+\bibitem{17} Competitive Influence Maximization Model with Monetary Incentive - Temple CIS, accessed October 20, 2025, \url{https://cis.temple.edu/~wu/research/publications/Publication_files/Competitive_Influence_Maximization_Model_with_Monetary_Incentive.pdf}
+\bibitem{18} Competitive Influence Maximization in Social Networks - David Kempe, accessed October 20, 2025, \url{https://david-kempe.com/publications/viral-competitive.pdf}
+\bibitem{19} Influence Maximization Considering Influence, Cost and Time - arXiv, accessed October 20, 2025, \url{https://arxiv.org/html/2509.07625v1}
+\bibitem{20} [Literature Review] Influence Maximization Considering Influence, Cost and Time, accessed October 20, 2025, \url{https://www.themoonlight.io/en/review/influence-maximization-considering-influence-cost-and-time}
+\bibitem{21} [2509.07625] Influence Maximization Considering Influence, Cost and Time - arXiv, accessed October 20, 2025, \url{https://www.arxiv.org/abs/2509.07625}
+\bibitem{22} Geo-Social Influence Spanning Maximization - SciSpace, accessed October 20, 2025, \url{https://scispace.com/pdf/geo-social-influence-spanning-maximization-57c7dzs7rt.pdf}
+\bibitem{23} Geo-social Influence Spanning Maximization - UQ eSpace, accessed October 20, 2025, \url{https://espace.library.uq.edu.au/view/UQ:94b4539}
+\bibitem{24} Community-based influence maximization in location-based social network, accessed October 20, 2025, \url{https://vbn.aau.dk/en/publications/community-based-influence-maximization-in-location-based-social-n}
+\bibitem{25} Topic-aware influence maximization with deep reinforcement learning and graph attention networks - ResearchGate, accessed October 20, 2025, \url{https://www.researchgate.net/publication/394676972_Topic-aware_influence_maximization_with_deep_reinforcement_learning_and_graph_attention_networks}
+\bibitem{26} Topic-aware influence maximization with deep reinforcement learning and graph attention networks - Singapore Institute of Technology, accessed October 20, 2025, \url{https://irr.singaporetech.edu.sg/articles/journal_contribution/Topic-aware_influence_maximization_with_deep_reinforcement_learning_and_graph_attention_networks/30008821}
+\bibitem{27} GraphHash: Topic-Aware Influence Maximization Using Hash - IEEE Computer Society, accessed October 20, 2025, \url{https://www.computer.org/csdl/proceedings-article/bigdata/2024/10826007/23ykj6Vq8BG}
+\bibitem{28} Fair Influence Maximization: A Welfare Optimization Approach, accessed October 20, 2025, \url{https://projects.iq.harvard.edu/files/teamcore/files/2021_01_teamcore_aaai2021_fair_influence_maximization.pdf}
+\bibitem{29} Fairness-aware influence maximization: A novel Learning Automata-based approach | Request PDF - ResearchGate, accessed October 20, 2025, \url{https://www.researchgate.net/publication/392292376_Fairness-aware_influence_maximization_A_novel_Learning_Automata-based_approach}
+\bibitem{30} On the Group-Fairness-Aware Influence Maximization in Social Networks - ResearchGate, accessed October 20, 2025, \url{https://www.researchgate.net/publication/362818720_On_the_Group-Fairness-Aware_Influence_Maximization_in_Social_Networks}
+\bibitem{31} Attribute based Diversification of Seeds for Targeted Influence Maximization - ResearchGate, accessed October 20, 2025, \url{https://www.researchgate.net/publication/345930862_Attribute_based_Diversification_of_Seeds_for_Targeted_Influence_Maximization}
+\bibitem{32} Seeding Network Influence in Biased Networks and the Benefits of Diversity - Columbia University, accessed October 20, 2025, \url{http://www.columbia.edu/~as5001/diversityinfluence.pdf}
+\bibitem{33} Diversified Social Influence Maximization - InK@SMU.edu.sg, accessed October 20, 2025, \url{https://ink.library.smu.edu.sg/context/sis_research/article/3653/viewcontent/C113_Diversified_Social_Influence_Maximization_ASONAM14_.pdf}
+\bibitem{34} Scalable Fair Influence Maximization - OpenReview, accessed October 20, 2025, \url{https://openreview.net/pdf?id=zmWNe1V6jg}
+\bibitem{35} Model-based Safe Deep Reinforcement Learning via a Constrained Proximal Policy Optimization Algorithm, accessed October 20, 2025, \url{https://papers.neurips.cc/paper_files/paper/2022/file/9a8eb202c060b7d81f5889631cbcd47e-Paper-Conference.pdf}
+\bibitem{36} Constrained Policy Optimization, accessed October 20, 2025, \url{https://www.ri.cmu.edu/app/uploads/2017/11/1705.10528.pdf}
+\bibitem{37} A Survey of Constraint Formulations in Safe Reinforcement Learning - IJCAI, accessed October 20, 2025, \url{https://www.ijcai.org/proceedings/2024/0913.pdf}
+\bibitem{38} Integration between constrained optimization and deep networks: a survey - PMC, accessed October 20, 2025, \url{https://pmc.ncbi.nlm.nih.gov/articles/PMC11220227/}
+\bibitem{39} Reward Constrained Policy Optimization - OpenReview, accessed October 20, 2025, \url{https://openreview.net/pdf?id=SkfrvsA9FX}
+\bibitem{40} [PDF] Constrained Policy Optimization - Semantic Scholar, accessed October 20, 2025, \url{https://www.semanticscholar.org/paper/Constrained-Policy-Optimization-Achiam-Held/7a4193d0b042643a8bb9ec262ed7f9d509bdb12e}
+\bibitem{41} Time-Critical Influence Maximization in Social Networks with Time-Delayed Diffusion Process | Request PDF - ResearchGate, accessed October 20, 2025, \url{https://www.researchgate.net/publication/224014491_Time-Critical_Influence_Maximization_in_Social_Networks_with_Time-Delayed_Diffusion_Process}
+\bibitem{42} [PDF] Time-Critical Influence Maximization in Social Networks with Time-Delayed Diffusion Process | Semantic Scholar, accessed October 20, 2025, \url{https://www.semanticscholar.org/paper/Time-Critical-Influence-Maximization-in-Social-with-Chen-Lu/90b7810b1b3693f7d1382f429a69812cbc5e8bde}
+\bibitem{43} Influence Maximization in Continuous Time Diffusion Networks, accessed October 20, 2025, \url{https://icml.cc/2012/papers/189.pdf}
+\bibitem{44} Competitive Influence Maximization in Trust-Based Social Networks With Deep Q-Learning, accessed October 20, 2025, \url{https://www.researchgate.net/publication/381360303_Competitive_Influence_Maximization_in_Trust-Based_Social_Networks_With_Deep_Q-Learning}
+\bibitem{45} Online Competitive Influence Maximization - Proceedings of Machine Learning Research, accessed October 20, 2025, \url{https://proceedings.mlr.press/v151/zuo22a/zuo22a.pdf}
+\bibitem{46} Maximizing Influence in a Competitive Social Network: A Follower's Perspective Cornell eCommons, accessed October 20, 2025, \url{https://ecommons.cornell.edu/bitstreams/13417805-ee1d-41e7-8165-a9b4ef7254b9/download}
+\bibitem{47} (PDF) A Data-Based Approach to Social Influence Maximization, accessed October 20, 2025, \url{https://www.researchgate.net/publication/51942254_A_Data-Based_Approach_to_Social_Influence_Maximization}
+\bibitem{48} A Community-Aware Framework for Social Influence Maximization - arXiv, accessed October 20, 2025, \url{https://arxiv.org/pdf/2207.08937}
+\bibitem{49} Robust Influence Maximization, accessed October 20, 2025, \url{https://www.kdd.org/kdd2016/papers/files/rfp0300-heA.pdf}
+\bibitem{50} Efficient Influence Maximization in Social Networks - Microsoft, accessed October 20, 2025, \url{https://www.microsoft.com/en-us/research/wp-content/uploads/2016/06/kdd09_influence-1.pdf}
+\bibitem{51} Influence maximization in social networks: Theories, methods and challenges | Request PDF - ResearchGate, accessed October 20, 2025, \url{https://www.researchgate.net/publication/365645625_Influence_maximization_in_social_networks_Theories_methods_and_challenges}
+\bibitem{52} Influence Maximization with Viral Product Design - Francesco Bonchi, accessed October 20, 2025, \url{https://francescobonchi.com/how-to-design-SDM14.pdf}
+\bibitem{53} Read the Belmont Report | HHS.gov, accessed October 20, 2025, \url{https://www.hhs.gov/ohrp/regulations-and-policy/belmont-report/read-the-belmont-report/index.html}
+\bibitem{54} Evaluating industry attempts to influence public health: Applying an ethical framework in understanding commercial determinants of health - PMC, accessed October 20, 2025, \url{https://pmc.ncbi.nlm.nih.gov/articles/PMC9530268/}
+
+\end{thebibliography}
+
+\end{document}
